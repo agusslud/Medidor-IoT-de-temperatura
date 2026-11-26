@@ -1,8 +1,11 @@
 from contextlib import asynccontextmanager, closing
 from datetime import UTC
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Body, FastAPI, HTTPException, Query, Response, status
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime
 
 from .contract_v2 import Event, Heartbeat, HeartbeatReply, HistoryPage, Summary
@@ -21,6 +24,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Farmacia Cold Chain Monitor", version="0.1.0", lifespan=lifespan)
+static_directory = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=static_directory), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def dashboard() -> FileResponse:
+    return FileResponse(static_directory / "index.html")
 
 
 @app.get("/health")

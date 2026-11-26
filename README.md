@@ -38,6 +38,16 @@ pio run
 La API queda disponible en `http://127.0.0.1:8000/docs`. No publicar
 credenciales, tokens de Telegram ni archivos `.env`.
 
+El panel local está en `http://127.0.0.1:8000/`. Ingresar el ID de dispositivo
+(por ejemplo `ESP32_SIMULADO`) y pulsar Consultar. Para cargar una lectura de
+prueba, ejecutar desde `server/`: `python -m app.simulate_esp32`.
+El simulador crea datos sin hora de medición: seleccionar «Hora de recepción»
+para verlos en el historial. Las tarjetas muestran el último resumen recibido,
+su antigüedad y calidad de hora; no confirman que el equipo esté conectado.
+El panel consulta cada 30 segundos y permite cargar más mediciones y eventos.
+No requiere recursos externos de Internet. Los límites visuales 2–8 °C son una
+referencia fija para este prototipo, no un motor de alarmas configurable.
+
 ## Publicar en GitHub
 
 Cuando el repositorio local esté inicializado y exista uno vacío en GitHub:

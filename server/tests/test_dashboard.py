@@ -1,0 +1,14 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+def test_dashboard_and_local_assets():
+    with TestClient(app) as client:
+        page = client.get("/")
+        assert page.status_code == 200
+        assert "text/html" in page.headers["content-type"]
+        assert 'lang="es"' in page.text
+        assert "Hora de recepción" in page.text
+        for asset in ("panel.css", "panel.js"):
+            assert client.get(f"/static/{asset}").status_code == 200
