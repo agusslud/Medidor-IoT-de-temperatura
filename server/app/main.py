@@ -1,18 +1,18 @@
 from contextlib import asynccontextmanager, closing
-from datetime import UTC
-from pathlib import Path
+from datetime import UTC, datetime
+from pathlib import Path as FilePath
 from typing import Annotated, Literal
 
-from fastapi import Body, FastAPI, HTTPException, Query, Response, status
+from fastapi import Body, FastAPI, HTTPException, Path, Query, Response, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime
 
-from .contract_v2 import Event, Heartbeat, HeartbeatReply, HistoryPage, Summary
+from .contract_v2 import DeviceStatus, Event, Heartbeat, HeartbeatReply, HistoryPage, Summary
 from .database import connect, history, initialize, save_telemetry, set_config
 from .schemas import OffsetConfigIn, TelemetryIn
 from .settings import settings
-from .storage_v2 import initialize_v2, record_history, save_record
+from .storage_v2 import initialize_v2, read_heartbeat, record_history, save_heartbeat, save_record
 
 
 @asynccontextmanager
@@ -24,7 +24,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Farmacia Cold Chain Monitor", version="0.1.0", lifespan=lifespan)
-static_directory = Path(__file__).parent / "static"
+static_directory = FilePath(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=static_directory), name="static")
 
 
@@ -52,8 +52,26 @@ def create_record_v2(
 
 @app.post("/api/v2/heartbeat", response_model=HeartbeatReply)
 def heartbeat_v2(item: Heartbeat) -> HeartbeatReply:
+    save_heartbeat(settings.database_path, item)
     # A running system clock alone does not prove NTP synchronization.
     return HeartbeatReply(server_time=None, time_quality="unknown")
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+@app.get("/api/v2/devices/{device_id:path}/status")
+def device_status_v2(device_id: Annotated[str, Path(min_length=1, max_length=80)]) -> DeviceStatus:
+    last_heartbeat = read_heartbeat(settings.database_path, device_id)
+    timeout = settings.heartbeat_timeout_seconds
+    state: Literal["never_seen", "recent", "stale"] = "never_seen"
+    if last_heartbeat is not None:
+        age = (utc_now() - last_heartbeat.received_at).total_seconds()
+        state = "recent" if 0 <= age < timeout else "stale"
+    return DeviceStatus(
+        device_id=device_id, state=state, timeout_seconds=timeout, last_heartbeat=last_heartbeat,
+    )
 
 
 @app.get("/api/v2/records", response_model=HistoryPage)

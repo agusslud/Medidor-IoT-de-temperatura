@@ -3,10 +3,10 @@
 import json
 import sqlite3
 from contextlib import closing
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 
-from .contract_v2 import Event, HistoryItem, HistoryPage, Summary
+from .contract_v2 import Event, Heartbeat, HistoryItem, HistoryPage, LastHeartbeat, Summary
 from .database import connect
 
 
@@ -24,8 +24,50 @@ def initialize_v2(connection: sqlite3.Connection) -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_v2_device_received
           ON telemetry_v2(device_id, received_at);
+        CREATE TABLE IF NOT EXISTS latest_heartbeat_v2 (
+          device_id TEXT PRIMARY KEY,
+          received_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          boot_id TEXT NOT NULL,
+          buffered_records TEXT NOT NULL,
+          sensor_status TEXT NOT NULL,
+          power_source TEXT NOT NULL
+        );
     """)
     connection.commit()
+
+
+def save_heartbeat(database_path: str, heartbeat: Heartbeat) -> None:
+    with closing(connect(database_path)) as connection, connection:
+        connection.execute(
+            """
+            INSERT INTO latest_heartbeat_v2
+              (device_id, boot_id, buffered_records, sensor_status, power_source)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(device_id) DO UPDATE SET
+              received_at = excluded.received_at,
+              boot_id = excluded.boot_id,
+              buffered_records = excluded.buffered_records,
+              sensor_status = excluded.sensor_status,
+              power_source = excluded.power_source
+            """,
+            (
+                heartbeat.device_id,
+                str(heartbeat.boot_id),
+                str(heartbeat.buffered_records),
+                heartbeat.sensor_status,
+                heartbeat.power_source,
+            ),
+        )
+
+
+def read_heartbeat(database_path: str, device_id: str) -> LastHeartbeat | None:
+    with closing(connect(database_path)) as connection:
+        row = connection.execute(
+            "SELECT received_at, boot_id, buffered_records, sensor_status, power_source "
+            "FROM latest_heartbeat_v2 WHERE device_id = ?",
+            (device_id,),
+        ).fetchone()
+    return LastHeartbeat.model_validate(dict(row)) if row is not None else None
 
 
 def save_record(database_path: str, record: Summary | Event) -> tuple[str, int]:
@@ -48,6 +90,19 @@ def save_record(database_path: str, record: Summary | Event) -> tuple[str, int]:
         return "stored", int(cursor.lastrowid)
 
 
+def _utc_sort_key(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        instant = datetime.fromisoformat(value)
+        # SQLite has historically interpreted date strings without an offset as UTC.
+        if instant.tzinfo is None:
+            instant = instant.replace(tzinfo=UTC)
+        return instant.astimezone(UTC).isoformat(timespec="microseconds")
+    except (ValueError, OverflowError):
+        return None
+
+
 def record_history(
     database_path: str, device_id: str, record_type: str | None,
     time_basis: Literal["observed", "received"], start: datetime | None,
@@ -55,7 +110,9 @@ def record_history(
 ) -> HistoryPage:
     time_column = "json_extract(payload, '$.observed_at')" if time_basis == "observed" else "received_at"
     # Only fixed SQL expressions are interpolated; user input is bound as parameters.
-    instant = f"julianday({time_column})"
+    # julianday() and strftime() round sub-millisecond fractions. Fixed-width UTC keys
+    # preserve the full precision of the timestamps accepted by the API.
+    instant = f"utc_sort_key({time_column})"
     conditions = ["device_id = ?", f"{instant} IS NOT NULL"]
     parameters: list[object] = [device_id]
     if record_type is not None:
@@ -63,12 +120,13 @@ def record_history(
         parameters.append(record_type)
     for boundary, operator in ((start, ">="), (end, "<")):
         if boundary is not None:
-            conditions.append(f"{instant} {operator} julianday(?)")
-            parameters.append(boundary.isoformat())
+            conditions.append(f"{instant} {operator} ?")
+            parameters.append(boundary.astimezone(UTC).isoformat(timespec="microseconds"))
     query = ("SELECT id, received_at, payload FROM telemetry_v2 WHERE "
              + " AND ".join(conditions)
              + f" ORDER BY {instant} DESC, id DESC LIMIT ? OFFSET ?")
     with closing(connect(database_path)) as connection:
+        connection.create_function("utc_sort_key", 1, _utc_sort_key, deterministic=True)
         rows = connection.execute(query, (*parameters, limit + 1, offset)).fetchall()
     return HistoryPage(
         items=[HistoryItem(id=row["id"], received_at=row["received_at"],

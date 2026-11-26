@@ -97,6 +97,21 @@ class HeartbeatReply(BaseModel):
         return self
 
 
+class LastHeartbeat(BaseModel):
+    received_at: datetime
+    boot_id: UUID
+    buffered_records: int
+    sensor_status: SensorStatus
+    power_source: PowerSource
+
+
+class DeviceStatus(BaseModel):
+    device_id: str
+    state: Literal["never_seen", "recent", "stale"]
+    timeout_seconds: int
+    last_heartbeat: LastHeartbeat | None
+
+
 WireMessage = Annotated[Summary | Event | Heartbeat, Field(discriminator="type")]
 wire_adapter = TypeAdapter(WireMessage)
 

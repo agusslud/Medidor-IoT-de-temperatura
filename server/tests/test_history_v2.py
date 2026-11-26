@@ -58,6 +58,37 @@ def test_stable_pages_with_equal_dates():
         assert found == ids[::-1]
 
 
+@pytest.mark.parametrize("basis", ["observed", "received"])
+def test_history_preserves_microsecond_order_and_bounds(basis, database_path):
+    recent = "2026-11-12T12:00:00.000200Z"
+    earlier = "2026-11-12T12:00:00.000100+00:00"
+    whole_second = "2026-11-12T12:00:00Z"
+    with TestClient(app) as client:
+        for sequence, instant in enumerate((recent, earlier, whole_second)):
+            item = sample()
+            if basis == "observed":
+                item.update(observed_at=instant, time_quality="synchronized")
+            item["sequence"] = sequence
+            response = client.post("/api/v2/records", json=item)
+            assert response.status_code == 201
+            if basis == "received":
+                with sqlite3.connect(database_path) as db:
+                    db.execute("UPDATE telemetry_v2 SET received_at=? WHERE id=?",
+                               (instant, response.json()["id"]))
+
+        params = {"device_id": "sim-1", "time_basis": basis}
+        page = client.get("/api/v2/records", params=params).json()
+        assert [row["record"]["sequence"] for row in page["items"]] == [0, 1, 2]
+        filtered = client.get("/api/v2/records", params={
+            **params, "start": "2026-11-12T09:00:00.000100-03:00", "end": recent,
+        }).json()
+        assert [row["record"]["sequence"] for row in filtered["items"]] == [1]
+        filtered = client.get("/api/v2/records", params={
+            **params, "start": whole_second, "end": earlier,
+        }).json()
+        assert [row["record"]["sequence"] for row in filtered["items"]] == [2]
+
+
 @pytest.mark.parametrize("extra", [
     {"start": "2026-11-12T12:00:00"}, {"end": "bad"},
     {"start": "2026-11-13T00:00:00Z", "end": "2026-11-12T00:00:00Z"},

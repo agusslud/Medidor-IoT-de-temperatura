@@ -47,7 +47,18 @@ El heartbeat se envía cada minuto cuando hay conexión, sin ocupar la cola hist
 
 La respuesta del heartbeat contiene `server_time` UTC y `time_quality` igual a
 `synchronized` o `unknown`. Por ahora siempre devuelve `null` y `unknown`: aún no
-hay comprobación de sincronización. El heartbeat no está persistido ni genera alarmas.
+hay comprobación de sincronización.
+
+El servidor conserva un último heartbeat por dispositivo. Consultar
+`GET /api/v2/devices/{device_id}/status` para obtener `device_id`, `state`,
+`timeout_seconds` y `last_heartbeat`. Este último incluye `received_at`
+(UTC del servidor), `boot_id`, `sensor_status`, `power_source` y
+`buffered_records`. Un dispositivo sin heartbeat tiene estado `never_seen`
+y `last_heartbeat: null`. El estado es `recent` cuando el último heartbeat
+tiene una antigüedad entre cero y el umbral configurado, excluido el umbral
+(600 segundos por defecto). Fuera de ese intervalo es `stale`.
+El historial incluye resúmenes y eventos. El estado de contacto se actualiza
+exclusivamente mediante heartbeats.
 
 ## Entrega y tiempo
 

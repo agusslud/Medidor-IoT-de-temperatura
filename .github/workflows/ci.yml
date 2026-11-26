@@ -23,6 +23,8 @@ jobs:
       - run: pip install -e '.[dev]'
       - run: ruff check .
       - run: pytest
+      - run: node --test tests/test_panel_js.cjs
+      - run: python -m app.simulate_outage
 
   firmware:
     runs-on: ubuntu-latest

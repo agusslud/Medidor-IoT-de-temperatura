@@ -2,16 +2,26 @@
 const $ = id => document.getElementById(id);
 const quality = {synchronized:"Sincronizada", estimated:"Estimada", unknown:"Desconocida"};
 const labels = {sensor_fault:"Falla de sensor", sensor_recovered:"Sensor recuperado", temperature_out_of_range:"Fuera de rango", temperature_in_range:"Retorno al rango", power_changed:"Cambio de alimentación", records_lost:"Pérdida de registros"};
+const sensor = {OK:"Correcto", FAULT:"Falla"};
+const power = {MAIN_POWER:"Red eléctrica", BATTERY:"Batería", UNKNOWN:"Desconocida"};
 const temp = value => value == null ? "—" : `${value.toFixed(2)} °C`;
 const date = value => value ? new Date(value).toLocaleString() : "Desconocida";
 let busy = false;
 let current = null;
 let offsets = {history:null, events:null};
-async function fetchPage(device, basis, type, offset=0, limit=50) {
-  const params = new URLSearchParams({device_id:device,time_basis:basis,record_type:type,offset,limit});
-  const response = await fetch(`/api/v2/records?${params}`, {cache:"no-store"});
+async function fetchJson(url) {
+  const response = await fetch(url, {cache:"no-store"});
   if (!response.ok) throw new Error(`El servidor respondió HTTP ${response.status}`);
   return response.json();
+}
+function fetchPage(device, basis, type, offset=0, limit=50) {
+  const params = new URLSearchParams({device_id:device,time_basis:basis,record_type:type,offset,limit});
+  return fetchJson(`/api/v2/records?${params}`);
+}
+function fetchStatus(device) {
+  // Keep dot-only identifiers from being normalized as URL path segments.
+  const separator = device === "." || device === ".." ? "%2F" : "/";
+  return fetchJson(`/api/v2/devices/${encodeURIComponent(device)}${separator}status`);
 }
 function rows(target, items, kind, append=false) {
   if (!append) $(target).replaceChildren();
@@ -29,8 +39,12 @@ function rows(target, items, kind, append=false) {
     $(target).append(tr);
   }
 }
-function card(item) {
+function card(measured, latestReception) {
+  const item = measured ?? latestReception;
   const r=item?.record;
+  $("temperature-title").textContent = r && !r.observed_at
+    ? "Último resumen recibido · hora de medición desconocida"
+    : "Última medición";
   $("temperature").textContent=temp(r?.temperature_last_c);
   $("extremes").textContent=r ? `${temp(r.temperature_min_c)} / ${temp(r.temperature_max_c)}` : "— / —";
   $("samples").textContent=r ? `${r.valid_samples} muestras válidas del período` : "Sin resumen";
@@ -41,7 +55,30 @@ function card(item) {
   $("age").textContent=minutes==null ? "Desconocida" : minutes<0 ? "Fecha futura" : `${Math.floor(minutes)} min`;
   $("age").className="value small" + (minutes!=null && (minutes>15 || minutes<0) ? " warning" : "");
   $("quality").textContent=r ? `Hora: ${quality[r.time_quality]}` : "Sin datos";
-  $("details").textContent=r ? `Medición: ${date(r.observed_at)} · Recibida: ${date(item.received_at)} · Sensor: ${r.sensor_status} · Alimentación: ${r.power_source}` : "No hay resúmenes para este dispositivo.";
+  $("details").textContent=r ? `Medición: ${date(r.observed_at)} · Recibida: ${date(item.received_at)} · Sensor: ${sensor[r.sensor_status]} · Alimentación: ${power[r.power_source]}` : "No hay resúmenes para este dispositivo.";
+  $("latest-reception").textContent=latestReception
+    ? `Último resumen recibido el ${date(latestReception.received_at)}`
+    : "";
+}
+function showContact(status) {
+  const last = status?.last_heartbeat;
+  const heading = $("contact-state");
+  if (!last) {
+    heading.textContent = status ? "Sin contacto registrado" : "Estado sin consultar";
+    heading.className = "";
+    $("contact-details").textContent = "";
+    return;
+  }
+  const recent = status.state === "recent";
+  const threshold = status.timeout_seconds % 60 === 0
+    ? `${status.timeout_seconds / 60} min`
+    : `${status.timeout_seconds} s`;
+  heading.textContent = recent ? "Contacto reciente" : `Sin contacto reciente · umbral de ${threshold}`;
+  heading.className = recent ? "good" : "warning";
+  const pending = Number.isSafeInteger(last.buffered_records)
+    ? last.buffered_records
+    : `más de ${Number.MAX_SAFE_INTEGER.toLocaleString()}`;
+  $("contact-details").textContent = `Último heartbeat: ${date(last.received_at)} · Sensor: ${sensor[last.sensor_status]} · Alimentación: ${power[last.power_source]} · Registros pendientes: ${pending}`;
 }
 async function load(kind=null) {
   if (busy) return;
@@ -55,14 +92,25 @@ async function load(kind=null) {
       const page=await fetchPage(device,basis,kind==="history" ? "temperature_summary" : "event",offsets[kind]);
       rows(kind,page.items,kind,true); offsets[kind]=page.next_offset;
     } else {
-      card(null); rows("history",[],"history");rows("events",[],"events");
+      card(null, null);
+      showContact(null);
+      rows("history",[],"history");rows("events",[],"events");
       offsets={history:null,events:null};
-      const [summaries,events,latest]=await Promise.all([
-        fetchPage(device,basis,"temperature_summary"),fetchPage(device,basis,"event"),fetchPage(device,"received","temperature_summary",0,1)]);
-      rows("history",summaries.items,"history");rows("events",events.items,"events");card(latest.items[0]);
+      const summariesPage = fetchPage(device, basis, "temperature_summary");
+      const [summaries, events, measured, received, status] = await Promise.all([
+        summariesPage,
+        fetchPage(device, basis, "event"),
+        basis === "observed" ? summariesPage : fetchPage(device, "observed", "temperature_summary", 0, 1),
+        basis === "received" ? summariesPage : fetchPage(device, "received", "temperature_summary", 0, 1),
+        fetchStatus(device),
+      ]);
+      rows("history",summaries.items,"history");
+      rows("events",events.items,"events");
+      card(measured.items[0], received.items[0]);
+      showContact(status);
       offsets={history:summaries.next_offset,events:events.next_offset}; current={device,basis};
     }
-    $("notice").textContent=`Consulta actualizada: ${new Date().toLocaleTimeString()}. Esto no confirma que el ESP32 esté conectado.`;
+    $("notice").textContent=`Consulta actualizada a las ${new Date().toLocaleTimeString()}.`;
   } catch(error) {$("notice").className="error";$("notice").textContent=`No se pudieron actualizar los datos: ${error.message}`;}
   finally {busy=false;$("refresh").disabled=false;for(const key of ["history","events"]) $("more-"+key).hidden=offsets[key]==null;}
 }

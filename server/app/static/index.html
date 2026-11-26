@@ -15,18 +15,24 @@
 <button id="refresh">Consultar</button>
 </form>
 <p id="notice" role="status" aria-live="polite">Esperando consulta…</p>
+<section class="box" aria-labelledby="contact-title">
+<h2 id="contact-title">Contacto con el dispositivo</h2>
+<p id="contact-state">Estado sin consultar</p>
+<p id="contact-details" class="muted"></p>
+</section>
 <section class="cards" aria-label="Último resumen">
-<article><h2>Última temperatura registrada</h2><p id="temperature" class="value">—</p><span id="range">Sin medición</span></article>
+<article><h2 id="temperature-title">Última medición</h2><p id="temperature" class="value">—</p><span id="range">Sin medición</span></article>
 <article><h2>Mínima / máxima del período</h2><p id="extremes" class="value small">— / —</p><span id="samples">Sin resumen</span></article>
 <article><h2>Antigüedad de la medición</h2><p id="age" class="value small">—</p><span id="quality">Hora desconocida</span></article>
 </section>
 <p id="details" class="muted">Elegí un dispositivo para consultar.</p>
+<p id="latest-reception" class="muted"></p>
 <section class="box"><h2>Historial de temperatura</h2><p class="muted">Cada fila resume diez minutos. Las horas se muestran en la zona horaria de tu navegador.</p>
 <div class="scroll"><table><thead><tr><th>Medición</th><th>Recepción</th><th>Última</th><th>Mín. / máx.</th><th>Muestras válidas</th><th>Calidad de hora</th></tr></thead><tbody id="history"></tbody></table></div>
 <button id="more-history" type="button" hidden>Ver más mediciones</button></section>
-<section class="box"><h2>Eventos registrados</h2><p class="muted">Los eventos son registros del equipo; todavía no hay un motor de alarmas ni un estado de conexión calculado.</p>
+<section class="box"><h2>Eventos registrados</h2><p class="muted">Esta tabla muestra los eventos que envió el equipo.</p>
 <div class="scroll"><table><thead><tr><th>Medición</th><th>Recepción</th><th>Evento</th><th>Detalle</th></tr></thead><tbody id="events"></tbody></table></div>
 <button id="more-events" type="button" hidden>Ver más eventos</button></section>
-<footer>Actualización automática cada 30 segundos · Solo datos v2 · Las tarjetas muestran el resumen más reciente recibido; puede ser histórico.</footer>
+<footer>Actualización automática cada 30 segundos · Solo datos v2</footer>
 </main>
 </html>

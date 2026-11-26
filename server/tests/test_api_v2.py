@@ -1,11 +1,14 @@
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.main import app
+from app.settings import Settings
 
 
 def sample(boot=None):
@@ -49,6 +52,89 @@ def test_concurrent_duplicate_acknowledgements():
         responses = list(executor.map(lambda _: client.post("/api/v2/records", json=item), range(12)))
     assert sorted(response.status_code for response in responses) == [200] * 11 + [201]
     assert len({response.json()["id"] for response in responses}) == 1
+
+
+def test_heartbeat_status_timeout_restart_and_recovery(monkeypatch, database_path):
+    item = sample()
+    status_url = f"/api/v2/devices/{item['device_id']}/status"
+    heartbeat = {
+        "type": "heartbeat",
+        "device_id": item["device_id"],
+        "boot_id": item["boot_id"],
+        "uptime_ms": item["uptime_ms"],
+        "buffered_records": 2,
+        "sensor_status": "FAULT",
+        "power_source": "BATTERY",
+    }
+    with TestClient(app) as client:
+        assert client.get(status_url).json() == {
+            "device_id": item["device_id"],
+            "state": "never_seen",
+            "timeout_seconds": 600,
+            "last_heartbeat": None,
+        }
+        reply = client.post("/api/v2/heartbeat", json=heartbeat)
+        assert reply.status_code == 200
+        assert reply.json() == {"server_time": None, "time_quality": "unknown"}
+        status = client.get(status_url).json()
+        assert status["state"] == "recent"
+        last = status["last_heartbeat"]
+        assert last == {
+            "received_at": last["received_at"],
+            "boot_id": heartbeat["boot_id"],
+            "buffered_records": 2,
+            "sensor_status": "FAULT",
+            "power_source": "BATTERY",
+        }
+        assert last["received_at"].endswith("Z")
+        received = datetime.fromisoformat(last["received_at"])
+        with monkeypatch.context() as clock:
+            clock.setattr("app.main.utc_now", lambda: received + timedelta(seconds=599))
+            assert client.get(status_url).json()["state"] == "recent"
+    with TestClient(app) as client:
+        with monkeypatch.context() as clock:
+            clock.setattr("app.main.utc_now", lambda: received + timedelta(seconds=600))
+            assert client.get(status_url).json() == {**status, "state": "stale"}
+            assert client.post("/api/v2/records", json=item).status_code == 201
+            assert client.get(status_url).json() == {**status, "state": "stale"}
+
+        boot_id = str(uuid4())
+        updated = {**heartbeat, "boot_id": boot_id, "buffered_records": 0, "sensor_status": "OK"}
+        with monkeypatch.context() as clock:
+            clock.setattr("app.main.utc_now", lambda: received - timedelta(seconds=1))
+            assert client.get(status_url).json()["state"] == "stale"
+        assert client.post("/api/v2/heartbeat", json=updated).status_code == 200
+        recovered = client.get(status_url).json()
+        assert recovered["state"] == "recent"
+        assert recovered["last_heartbeat"]["boot_id"] == boot_id
+        assert recovered["last_heartbeat"]["buffered_records"] == 0
+        assert recovered["last_heartbeat"]["sensor_status"] == "OK"
+    with sqlite3.connect(database_path) as database:
+        assert database.execute("SELECT count(*) FROM telemetry_v2").fetchone()[0] == 1
+        assert database.execute("SELECT count(*) FROM latest_heartbeat_v2").fetchone()[0] == 1
+
+
+def test_heartbeat_status_supports_existing_identifiers_and_buffer_counts():
+    heartbeat = {
+        "device_id": "sim/lote#1",
+        "boot_id": str(uuid4()),
+        "uptime_ms": 1000,
+        "buffered_records": 2**64 - 1,
+        "sensor_status": "OK",
+        "power_source": "MAIN_POWER",
+    }
+    with TestClient(app) as client:
+        assert client.post("/api/v2/heartbeat", json=heartbeat).status_code == 200
+        response = client.get("/api/v2/devices/sim%2Flote%231/status")
+        assert response.status_code == 200
+        assert response.json()["last_heartbeat"]["buffered_records"] == 2**64 - 1
+        assert client.get("/api/v2/devices/other/status").json()["state"] == "never_seen"
+
+
+@pytest.mark.parametrize("timeout", [0, -1])
+def test_heartbeat_timeout_must_be_positive(timeout):
+    with pytest.raises(ValidationError, match="heartbeat_timeout_seconds"):
+        Settings(heartbeat_timeout_seconds=timeout)
 
 
 @pytest.mark.parametrize("record_type", [None, "unknown", "heartbeat"])

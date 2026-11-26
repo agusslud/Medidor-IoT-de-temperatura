@@ -2,12 +2,16 @@
 
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, Protocol
 
 from .contract_v2 import Event, Summary
 
 Record = Summary | Event
 Key = tuple[str, str, int]
+
+
+class Receiver(Protocol):
+    def receive(self, record: Record) -> Literal["stored", "duplicate", "conflict"]: ...
 
 
 def record_key(record: Record) -> Key:
@@ -45,7 +49,7 @@ class CircularQueue:
             self.lost_count += 1
         self.records.append(record.model_copy(deep=True))
 
-    def send_one(self, receiver: SimulatedReceiver, *, ack_received: bool = True) -> str:
+    def send_one(self, receiver: Receiver, *, ack_received: bool = True) -> str:
         if not self.records:
             return "empty"
         result = receiver.receive(self.records[0])
