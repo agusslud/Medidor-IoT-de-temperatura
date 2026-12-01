@@ -6,7 +6,7 @@ const {runInNewContext} = require("node:vm");
 
 const script = readFileSync(join(__dirname, "../app/static/panel.js"), "utf8");
 
-async function renderPanel({observed, received, lastHeartbeat = null}) {
+async function renderPanel({observed, received, lastHeartbeat = null, start = "", end = "", requests = []}) {
   const elements = new Map();
   const createElement = () => ({append() {}, replaceChildren() {}, addEventListener() {}});
   const getElementById = id => {
@@ -15,6 +15,8 @@ async function renderPanel({observed, received, lastHeartbeat = null}) {
   };
   getElementById("device").value = "sim-1";
   getElementById("basis").value = "received";
+  getElementById("start").value = start;
+  getElementById("end").value = end;
   await runInNewContext(script, {
     document: {getElementById, createElement},
     setInterval() {},
@@ -29,6 +31,7 @@ async function renderPanel({observed, received, lastHeartbeat = null}) {
         })};
       }
       assert.equal(url.pathname, "/api/v2/records");
+      requests.push(url);
       const type = url.searchParams.get("record_type");
       const basis = url.searchParams.get("time_basis");
       const items = type === "event" ? [] : basis === "observed" ? observed : received;
@@ -36,7 +39,7 @@ async function renderPanel({observed, received, lastHeartbeat = null}) {
     },
   });
   assert.match(getElementById("notice").textContent, /^Consulta actualizada/);
-  return id => getElementById(id).textContent;
+  return id => getElementById(id).textContent ?? getElementById(id).href;
 }
 
 function summary(observedAt, receivedAt, temperature) {
@@ -82,4 +85,33 @@ test("unknown measurement time and unsafe buffer counts are labeled", async () =
   assert.equal(text("range"), "Sin lectura válida");
   assert.equal(text("contact-state"), "Contacto reciente");
   assert.match(text("contact-details"), /Registros pendientes: más de /);
+});
+
+test("period fields send start and the next day as end, also in download links", async () => {
+  const requests = [];
+  const start = "2026-11-10", end = "2026-11-12";
+  const text = await renderPanel({observed: [], received: [], start, end, requests});
+  const expectedStart = new Date(`${start}T00:00:00`).toISOString();
+  const expectedEnd = new Date(`${end}T00:00:00`);
+  expectedEnd.setDate(expectedEnd.getDate() + 1);
+  assert.ok(requests.length > 0);
+  for (const url of requests) {
+    assert.equal(url.searchParams.get("start"), expectedStart);
+    assert.equal(url.searchParams.get("end"), expectedEnd.toISOString());
+  }
+  for (const id of ["download-history", "download-events"]) {
+    const link = new URL(text(id), "http://localhost");
+    assert.equal(link.pathname, "/api/v2/records.csv");
+    assert.equal(link.searchParams.get("start"), expectedStart);
+    assert.equal(link.searchParams.get("end"), expectedEnd.toISOString());
+  }
+});
+
+test("empty period fields send no start or end", async () => {
+  const requests = [];
+  await renderPanel({observed: [], received: [], requests});
+  for (const url of requests) {
+    assert.equal(url.searchParams.has("start"), false);
+    assert.equal(url.searchParams.has("end"), false);
+  }
 });

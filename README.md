@@ -63,6 +63,8 @@ El panel muestra la última recepción de un resumen y el estado del último
 heartbeat por separado. El contacto se considera reciente durante diez
 minutos por defecto.
 El panel consulta cada 30 segundos y permite cargar más mediciones y eventos.
+Los campos Desde y Hasta filtran por período y permiten descargar mediciones o
+eventos en CSV para Excel (hora Argentina).
 No requiere recursos externos de Internet. Los límites visuales 2–8 °C son una
 referencia fija para este prototipo, no un motor de alarmas configurable.
 

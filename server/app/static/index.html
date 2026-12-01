@@ -12,8 +12,12 @@
 <form id="filters">
 <label>Dispositivo<input id="device" required maxlength="80" value="ESP32_SIMULADO" autocomplete="off"></label>
 <label>Orden y fechas<select id="basis"><option value="observed">Hora de medición</option><option value="received">Hora de recepción (incluye hora desconocida)</option></select></label>
+<label>Desde<input id="start" type="date"></label>
+<label>Hasta<input id="end" type="date"></label>
 <button id="refresh">Consultar</button>
 </form>
+<p class="downloads"><a id="download-history" class="button" href="#" download>Descargar mediciones</a><a id="download-events" class="button" href="#" download>Descargar eventos</a></p>
+<p class="muted">Desde y Hasta filtran el historial, los eventos y las descargas (CSV para Excel, hora Argentina). Las tarjetas siempre muestran lo más reciente.</p>
 <p id="notice" role="status" aria-live="polite">Esperando consulta…</p>
 <section class="box" aria-labelledby="contact-title">
 <h2 id="contact-title">Contacto con el dispositivo</h2>

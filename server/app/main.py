@@ -10,6 +10,7 @@ from pydantic import AwareDatetime
 
 from .contract_v2 import DeviceStatus, Event, Heartbeat, HeartbeatReply, HistoryPage, Summary
 from .database import connect, history, initialize, save_telemetry, set_config
+from .export_csv import csv_filename, export_csv
 from .schemas import OffsetConfigIn, TelemetryIn
 from .settings import settings
 from .storage_v2 import initialize_v2, read_heartbeat, record_history, save_heartbeat, save_record
@@ -74,6 +75,16 @@ def device_status_v2(device_id: Annotated[str, Path(min_length=1, max_length=80)
     )
 
 
+def _utc_period(
+    start: datetime | None, end: datetime | None,
+) -> tuple[datetime | None, datetime | None]:
+    start = start.astimezone(UTC) if start else None
+    end = end.astimezone(UTC) if end else None
+    if start is not None and end is not None and start > end:
+        raise HTTPException(status_code=422, detail="start must not be after end")
+    return start, end
+
+
 @app.get("/api/v2/records", response_model=HistoryPage)
 def history_v2(
     device_id: Annotated[str, Query(min_length=1, max_length=80)],
@@ -83,12 +94,26 @@ def history_v2(
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> HistoryPage:
-    start = start.astimezone(UTC) if start else None
-    end = end.astimezone(UTC) if end else None
-    if start is not None and end is not None and start > end:
-        raise HTTPException(status_code=422, detail="start must not be after end")
+    start, end = _utc_period(start, end)
     return record_history(settings.database_path, device_id, record_type,
                           time_basis, start, end, limit, offset)
+
+
+@app.get("/api/v2/records.csv")
+def history_csv_v2(
+    device_id: Annotated[str, Query(min_length=1, max_length=80)],
+    record_type: Literal["temperature_summary", "event"],
+    time_basis: Literal["observed", "received"] = "observed",
+    start: AwareDatetime | None = None, end: AwareDatetime | None = None,
+) -> Response:
+    start, end = _utc_period(start, end)
+    page = record_history(settings.database_path, device_id, record_type,
+                          time_basis, start, end, None, 0)
+    # The BOM lets Excel detect UTF-8 when the file is opened with a double click.
+    content = ("\ufeff" + export_csv(record_type, page.items)).encode("utf-8")
+    filename = csv_filename(device_id, record_type, utc_now())
+    return Response(content, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @app.post("/api/telemetry", status_code=status.HTTP_201_CREATED)

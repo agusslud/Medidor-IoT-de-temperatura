@@ -14,9 +14,27 @@ async function fetchJson(url) {
   if (!response.ok) throw new Error(`El servidor respondió HTTP ${response.status}`);
   return response.json();
 }
+function period() {
+  // Dates are local to the browser; "end" is exclusive, so it is the start of the next day.
+  const params = {}, start=$("start").value, end=$("end").value;
+  if (start) params.start = new Date(`${start}T00:00:00`).toISOString();
+  if (end) {
+    const next = new Date(`${end}T00:00:00`);
+    next.setDate(next.getDate()+1);
+    params.end = next.toISOString();
+  }
+  if (start && end && start > end) throw new Error("\"Desde\" no puede ser posterior a \"Hasta\".");
+  return params;
+}
 function fetchPage(device, basis, type, offset=0, limit=50) {
-  const params = new URLSearchParams({device_id:device,time_basis:basis,record_type:type,offset,limit});
+  const params = new URLSearchParams({device_id:device,time_basis:basis,record_type:type,offset,limit,...period()});
   return fetchJson(`/api/v2/records?${params}`);
+}
+function setDownloads(device, basis) {
+  for (const [id, type] of [["download-history","temperature_summary"],["download-events","event"]]) {
+    const params = new URLSearchParams({device_id:device,time_basis:basis,record_type:type,...period()});
+    $(id).href = `/api/v2/records.csv?${params}`;
+  }
 }
 function fetchStatus(device) {
   // Keep dot-only identifiers from being normalized as URL path segments.
@@ -84,10 +102,12 @@ async function load(kind=null) {
   if (busy) return;
   const device=$("device").value.trim(), basis=$("basis").value;
   if (!device) {$("notice").textContent="Ingresá el ID del dispositivo.";return;}
-  if (kind && (current?.device!==device || current?.basis!==basis)) kind=null;
+  const range=`${$("start").value}|${$("end").value}`;
+  if (kind && (current?.device!==device || current?.basis!==basis || current?.range!==range)) kind=null;
   busy=true; $("refresh").disabled=true;
   $("notice").className=""; $("notice").textContent="Consultando…";
   try {
+    setDownloads(device, basis);
     if (kind) {
       const page=await fetchPage(device,basis,kind==="history" ? "temperature_summary" : "event",offsets[kind]);
       rows(kind,page.items,kind,true); offsets[kind]=page.next_offset;
@@ -108,7 +128,7 @@ async function load(kind=null) {
       rows("events",events.items,"events");
       card(measured.items[0], received.items[0]);
       showContact(status);
-      offsets={history:summaries.next_offset,events:events.next_offset}; current={device,basis};
+      offsets={history:summaries.next_offset,events:events.next_offset}; current={device,basis,range};
     }
     $("notice").textContent=`Consulta actualizada a las ${new Date().toLocaleTimeString()}.`;
   } catch(error) {$("notice").className="error";$("notice").textContent=`No se pudieron actualizar los datos: ${error.message}`;}
@@ -116,5 +136,5 @@ async function load(kind=null) {
 }
 $("filters").addEventListener("submit",event=>{event.preventDefault();load();});
 for(const key of ["history","events"]) $("more-"+key).addEventListener("click",()=>load(key));
-setInterval(()=>{if(!document.hidden && document.activeElement!==$("device")) load();},30000);
+setInterval(()=>{if(!document.hidden && ![$("device"),$("start"),$("end")].includes(document.activeElement)) load();},30000);
 load();

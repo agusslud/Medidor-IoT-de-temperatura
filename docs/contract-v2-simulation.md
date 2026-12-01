@@ -103,6 +103,20 @@ Ejemplo para datos offline sin hora:
 `GET /api/v2/records?device_id=ESP32_SIMULADO&time_basis=received&limit=10`.
 Ejemplo por medición: `GET /api/v2/records?device_id=ESP32_FARMACIA_01&start=2026-11-12T00:00:00Z&end=2026-11-13T00:00:00Z`.
 
+#### Exportación CSV
+
+`GET /api/v2/records.csv` devuelve todo el período de una vez (sin `limit` ni `offset`)
+con los mismos filtros: `device_id`, `record_type` (obligatorio), `time_basis`, `start`
+y `end`. Está pensado para abrirse con doble clic en Excel en español: separador `;`,
+coma decimal (`4,25`), UTF-8 con BOM, saltos de línea `\r\n` y celdas vacías para los
+valores nulos. Las fechas salen como `AAAA-MM-DD HH:MM:SS` en hora Argentina
+(`America/Argentina/Buenos_Aires`); si la hora de medición es desconocida, la celda queda
+vacía y la calidad de hora dice "desconocida". El archivo se descarga como
+`<device>_<tipo>_<AAAAMMDD-HHMM>.csv`.
+
+Ejemplo:
+`curl -o mediciones.csv "http://127.0.0.1:8000/api/v2/records.csv?device_id=ESP32_SIMULADO&record_type=temperature_summary&start=2026-11-12T00:00:00-03:00&end=2026-11-13T00:00:00-03:00"`.
+
 Desde `server`, con el entorno virtual instalado: ejecutar `uvicorn app.main:app`
 y en otra terminal ejecutar `python -m app.simulate_esp32`. El simulador envía un
 resumen y lo reintenta: el resultado esperado es HTTP 201 y luego HTTP 200 con el

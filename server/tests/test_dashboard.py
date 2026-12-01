@@ -12,5 +12,7 @@ def test_dashboard_and_local_assets():
         assert "Hora de recepción" in page.text
         assert "Contacto con el dispositivo" in page.text
         assert 'id="latest-reception"' in page.text
+        for field in ('id="start"', 'id="end"', 'id="download-history"', 'id="download-events"'):
+            assert field in page.text
         for asset in ("panel.css", "panel.js"):
             assert client.get(f"/static/{asset}").status_code == 200

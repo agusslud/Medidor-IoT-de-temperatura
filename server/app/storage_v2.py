@@ -106,7 +106,7 @@ def _utc_sort_key(value: str | None) -> str | None:
 def record_history(
     database_path: str, device_id: str, record_type: str | None,
     time_basis: Literal["observed", "received"], start: datetime | None,
-    end: datetime | None, limit: int, offset: int,
+    end: datetime | None, limit: int | None, offset: int,
 ) -> HistoryPage:
     time_column = "json_extract(payload, '$.observed_at')" if time_basis == "observed" else "received_at"
     # Only fixed SQL expressions are interpolated; user input is bound as parameters.
@@ -124,12 +124,15 @@ def record_history(
             parameters.append(boundary.astimezone(UTC).isoformat(timespec="microseconds"))
     query = ("SELECT id, received_at, payload FROM telemetry_v2 WHERE "
              + " AND ".join(conditions)
-             + f" ORDER BY {instant} DESC, id DESC LIMIT ? OFFSET ?")
+             + f" ORDER BY {instant} DESC, id DESC")
+    if limit is not None:
+        query += " LIMIT ? OFFSET ?"
+        parameters.extend((limit + 1, offset))
     with closing(connect(database_path)) as connection:
         connection.create_function("utc_sort_key", 1, _utc_sort_key, deterministic=True)
-        rows = connection.execute(query, (*parameters, limit + 1, offset)).fetchall()
+        rows = connection.execute(query, parameters).fetchall()
     return HistoryPage(
         items=[HistoryItem(id=row["id"], received_at=row["received_at"],
                            record=json.loads(row["payload"])) for row in rows[:limit]],
-        next_offset=offset + limit if len(rows) > limit else None,
+        next_offset=offset + limit if limit is not None and len(rows) > limit else None,
     )
