@@ -17,6 +17,9 @@ Restart=always
 RestartSec=10
 NoNewPrivileges=true
 PrivateTmp=true
+# Solo la propia Raspberry y redes privadas (el Wi-Fi local); nada desde Internet.
+IPAddressDeny=any
+IPAddressAllow=localhost 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
 
 [Install]
 WantedBy=multi-user.target

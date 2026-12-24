@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     temperature_max_c: float = 8.0
     consecutive_out_of_range: int = 5
     heartbeat_timeout_seconds: int = Field(default=600, gt=0)
+    device_api_key: str | None = None
     telegram_bot_token: str | None = None
     telegram_chat_id: str | None = None
 

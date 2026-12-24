@@ -4,7 +4,7 @@
 
 La prueba local usa la misma aplicación y el mismo formato SQLite. Los pasos
 en la Raspberry requieren Python 3.11 o posterior con `venv`, SQLite y systemd.
-El servicio escucha en el puerto 8000 de la red de prueba aislada.
+El servicio escucha en el puerto 8000 de la red local.
 
 Clonar el repositorio en `/opt/farmacia-cold-chain-monitor` con la versión que
 pasó las pruebas y ejecutar estos comandos desde esa carpeta.
@@ -20,6 +20,9 @@ sudoedit /etc/farmacia-monitor.env
 
 Fijar `DATABASE_PATH=/var/lib/farmacia-monitor/farmacia.db` en el archivo de
 entorno. systemd crea ese directorio con propietario `farmacia` y modo `0700`.
+Generar la clave del dispositivo con
+`python3 -c "import secrets; print(secrets.token_hex(32))"` y guardarla en
+`DEVICE_API_KEY` en ese archivo y en `firmware/include/config.h`.
 
 ```bash
 sudo install -m 644 infra/systemd/farmacia-monitoreo.service /etc/systemd/system/
@@ -33,6 +36,21 @@ En el primer arranque de la Raspberry, abrir el panel, enviar un resumen
 simulado, reiniciar la Raspberry y verificar que el servicio vuelva a arrancar
 y que el resumen todavía aparezca. Comprobar con `stat` que la base pertenezca
 a `farmacia` y quede bajo el directorio restringido del servicio.
+
+## Acceso desde la red de la farmacia
+
+El panel y los CSV no piden usuario: puede verlos cualquiera conectado a la red
+local. Solo el ESP32, con su clave, puede enviar datos.
+
+- No abrir ni redirigir el puerto 8000 en el router.
+- Usar un Wi-Fi con contraseña (WPA2 o WPA3) que no se comparta con clientes. Si
+  hay una red de invitados, verificar que desde ella no se pueda abrir el panel.
+- Reservar una IP fija para la Raspberry en el router y abrir
+  `http://IP_DE_LA_RASPBERRY:8000/` desde un equipo conectado al Wi-Fi.
+- El servicio systemd rechaza además las direcciones que no son de redes privadas.
+  Al instalar, comprobar que el panel no abra desde un celular con datos móviles.
+
+La clave viaja por HTTP sin cifrado propio: la protege el cifrado del Wi-Fi.
 
 ## Copia de SQLite
 
@@ -67,7 +85,9 @@ python3 -m venv "$trial_dir/venv"
 cp -r server/app server/pyproject.toml "$trial_dir/"
 "$trial_dir/venv/bin/python" -m pip install "$trial_dir"
 install -d -m 700 "$trial_dir/state" "$trial_dir/restored"
-printf 'DATABASE_PATH=%s/state/farmacia.db\n' "$trial_dir" > "$trial_dir/server.env"
+export DEVICE_API_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+printf 'DATABASE_PATH=%s/state/farmacia.db\nDEVICE_API_KEY=%s\n' \
+  "$trial_dir" "$DEVICE_API_KEY" > "$trial_dir/server.env"
 chmod 600 "$trial_dir/server.env"
 
 systemd-run --user --collect --unit="$trial_unit" \

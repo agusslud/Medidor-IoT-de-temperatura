@@ -16,6 +16,8 @@ incorpore NTP, se agregará `measured_at` en una versión compatible del contrat
 }
 ```
 
+Requiere el encabezado `X-API-Key`, igual que el contrato v2.
+
 Valores permitidos: `sensor_status` es `OK` o `FAULT`; `power_source` es
 `MAIN_POWER`, `BATTERY` o `UNKNOWN`. Las lecturas `FAULT` no se usan para
 determinar el rango térmico.

@@ -54,7 +54,8 @@ credenciales, tokens de Telegram ni archivos `.env`.
 
 El panel local está en `http://127.0.0.1:8000/`. Ingresar el ID de dispositivo
 (por ejemplo `ESP32_SIMULADO`) y pulsar Consultar. Para cargar una lectura de
-prueba, ejecutar `../.venv/bin/python -m app.simulate_esp32` desde `server/`.
+prueba, completar `DEVICE_API_KEY` en `server/.env`, reiniciar el servidor y
+ejecutar `../.venv/bin/python -m app.simulate_esp32` desde `server/`.
 El simulador crea datos sin hora de medición. Seleccionar «Hora de recepción»
 para verlos en el historial. Las tarjetas muestran la medición fechada más
 reciente, su antigüedad y su calidad de hora. Si todas las horas de medición

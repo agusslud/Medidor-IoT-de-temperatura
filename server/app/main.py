@@ -1,9 +1,10 @@
 from contextlib import asynccontextmanager, closing
 from datetime import UTC, datetime
 from pathlib import Path as FilePath
+from secrets import compare_digest
 from typing import Annotated, Literal
 
-from fastapi import Body, FastAPI, HTTPException, Path, Query, Response, status
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Path, Query, Response, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime
@@ -29,6 +30,16 @@ static_directory = FilePath(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=static_directory), name="static")
 
 
+def require_device_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
+    if not settings.device_api_key:
+        raise HTTPException(status_code=503, detail="DEVICE_API_KEY is not configured")
+    if not compare_digest((x_api_key or "").encode(), settings.device_api_key.encode()):
+        raise HTTPException(status_code=401, detail="invalid device key")
+
+
+device_only = [Depends(require_device_key)]
+
+
 @app.get("/", include_in_schema=False)
 def dashboard() -> FileResponse:
     return FileResponse(static_directory / "index.html")
@@ -39,7 +50,7 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/api/v2/records", status_code=status.HTTP_201_CREATED)
+@app.post("/api/v2/records", status_code=status.HTTP_201_CREATED, dependencies=device_only)
 def create_record_v2(
     item: Annotated[Summary | Event, Body(discriminator="type")], response: Response,
 ) -> dict[str, object]:
@@ -51,7 +62,7 @@ def create_record_v2(
     return {"result": result, "id": record_id}
 
 
-@app.post("/api/v2/heartbeat", response_model=HeartbeatReply)
+@app.post("/api/v2/heartbeat", response_model=HeartbeatReply, dependencies=device_only)
 def heartbeat_v2(item: Heartbeat) -> HeartbeatReply:
     save_heartbeat(settings.database_path, item)
     # A running system clock alone does not prove NTP synchronization.
@@ -116,7 +127,7 @@ def history_csv_v2(
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
-@app.post("/api/telemetry", status_code=status.HTTP_201_CREATED)
+@app.post("/api/telemetry", status_code=status.HTTP_201_CREATED, dependencies=device_only)
 def create_telemetry(item: TelemetryIn) -> dict[str, object]:
     if item.sensor_status == "OK" and item.temperature is None:
         raise HTTPException(status_code=422, detail="temperature is required when sensor is OK")
@@ -133,7 +144,7 @@ def temperature_history(device_id: str, limit: int = 500) -> list[dict[str, obje
         return [dict(row) for row in history(database, device_id, limit)]
 
 
-@app.post("/api/config/offset")
+@app.post("/api/config/offset", dependencies=device_only)
 def set_offset(item: OffsetConfigIn) -> dict[str, object]:
     with closing(connect(settings.database_path)) as database:
         set_config(database, f"offset:{item.device_id}", str(item.offset_c))

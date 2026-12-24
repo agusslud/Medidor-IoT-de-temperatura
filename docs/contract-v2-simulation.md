@@ -12,6 +12,11 @@ se envía en UTC con `Z` o `+00:00`. Los resúmenes y eventos incluyen `sequence
 es desconocida se envía `observed_at: null`. La fecha de recepción pertenece al
 servidor y no sustituye la fecha de medición.
 
+Los envíos (`POST`) requieren el encabezado `X-API-Key` con el valor de
+`DEVICE_API_KEY`. Responden 401 si falta o no coincide y 503 si el servidor no tiene
+clave configurada; en ambos casos el dispositivo conserva el registro en la cola.
+Las consultas (`GET`) no requieren clave.
+
 ## Mensajes
 
 Cada diez minutos se emite un resumen. El instante es el final de la ventana;

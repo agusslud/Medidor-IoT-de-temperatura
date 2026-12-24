@@ -21,8 +21,8 @@
 
 - Pines del ESP32, resistencia pull-up y alimentación final de la sonda.
 - Política de retención de SQLite y capacidad mínima del buffer offline.
-- Identidad/autenticación mutua de cada dispositivo; HTTP sin autenticación solo
-  es admisible para desarrollo en red aislada.
+- Clave individual por dispositivo si se agrega más de un ESP32. Hoy hay una sola
+  clave compartida para enviar datos; la consulta es abierta dentro de la red local.
 - Fuente de tiempo: NTP con estado explícito o contador de secuencia mientras
   no haya reloj válido.
 

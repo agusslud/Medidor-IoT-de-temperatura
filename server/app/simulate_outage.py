@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from secrets import token_hex
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
@@ -23,13 +24,14 @@ class LocalAPI:
     def __init__(self, directory: Path):
         self.directory = directory
         self.port = 0
+        self.device_key = token_hex(32)
         self.opener = build_opener(ProxyHandler({}))
 
     def request(self, path, message=None):
         request = Request(
             f"http://127.0.0.1:{self.port}{path}",
             data=message.model_dump_json().encode() if message else None,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "X-API-Key": self.device_key},
         )
         with self.opener.open(request, timeout=2) as response:
             return response.status, json.load(response)
@@ -61,6 +63,7 @@ class LocalAPI:
                     **os.environ,
                     "DATABASE_PATH": str(self.directory / "scenario.db"),
                     "HEARTBEAT_TIMEOUT_SECONDS": "1",
+                    "DEVICE_API_KEY": self.device_key,
                 },
             )
         try:
