@@ -32,12 +32,23 @@ def initialize_v2(connection: sqlite3.Connection) -> None:
           sensor_status TEXT NOT NULL,
           power_source TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS contact_losses_v2 (
+          id INTEGER PRIMARY KEY,
+          device_id TEXT NOT NULL,
+          started_at TEXT NOT NULL,
+          ended_at TEXT NOT NULL
+        );
     """)
     connection.commit()
 
 
-def save_heartbeat(database_path: str, heartbeat: Heartbeat) -> None:
+def save_heartbeat(database_path: str, heartbeat: Heartbeat, timeout_seconds: int) -> None:
     with closing(connect(database_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        previous = connection.execute(
+            "SELECT received_at FROM latest_heartbeat_v2 WHERE device_id = ?",
+            (heartbeat.device_id,),
+        ).fetchone()
         connection.execute(
             """
             INSERT INTO latest_heartbeat_v2
@@ -58,6 +69,20 @@ def save_heartbeat(database_path: str, heartbeat: Heartbeat) -> None:
                 heartbeat.power_source,
             ),
         )
+        if previous is None:
+            return
+        # Only the latest heartbeat is kept, so record the gap before it is forgotten.
+        start = previous["received_at"]
+        end = connection.execute(
+            "SELECT received_at FROM latest_heartbeat_v2 WHERE device_id = ?",
+            (heartbeat.device_id,),
+        ).fetchone()["received_at"]
+        gap = datetime.fromisoformat(end) - datetime.fromisoformat(start)
+        if gap.total_seconds() >= timeout_seconds:
+            connection.execute(
+                "INSERT INTO contact_losses_v2(device_id, started_at, ended_at) VALUES (?, ?, ?)",
+                (heartbeat.device_id, start, end),
+            )
 
 
 def read_heartbeat(database_path: str, device_id: str) -> LastHeartbeat | None:

@@ -63,6 +63,8 @@ son desconocidas, muestran el último resumen recibido con esa indicación.
 El panel muestra la última recepción de un resumen y el estado del último
 heartbeat por separado. El contacto se considera reciente durante diez
 minutos por defecto.
+La sección Alarmas muestra temperatura fuera de rango (20 minutos por defecto),
+fallas del sensor y falta de contacto; todavía no envía avisos.
 El panel consulta cada 30 segundos y permite cargar más mediciones y eventos.
 Los campos Desde y Hasta filtran por período y permiten descargar mediciones o
 eventos en CSV para Excel (hora Argentina).

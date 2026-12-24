@@ -6,7 +6,7 @@ const {runInNewContext} = require("node:vm");
 
 const script = readFileSync(join(__dirname, "../app/static/panel.js"), "utf8");
 
-async function renderPanel({observed, received, lastHeartbeat = null, start = "", end = "", requests = []}) {
+async function renderPanel({observed, received, lastHeartbeat = null, start = "", end = "", requests = [], alarms = []}) {
   const elements = new Map();
   const createElement = () => ({append() {}, replaceChildren() {}, addEventListener() {}});
   const getElementById = id => {
@@ -29,6 +29,10 @@ async function renderPanel({observed, received, lastHeartbeat = null, start = ""
           state: lastHeartbeat ? "recent" : "never_seen",
           timeout_seconds: 600,
         })};
+      }
+      if (url.pathname === "/api/v2/alarms") {
+        assert.equal(url.searchParams.get("device_id"), "sim-1");
+        return {ok: true, json: async () => alarms};
       }
       assert.equal(url.pathname, "/api/v2/records");
       requests.push(url);
@@ -105,6 +109,16 @@ test("period fields send start and the next day as end, also in download links",
     assert.equal(link.searchParams.get("start"), expectedStart);
     assert.equal(link.searchParams.get("end"), expectedEnd.toISOString());
   }
+});
+
+test("alarm heading counts only active alarms", async () => {
+  const at = {observed_at: null, received_at: "2026-11-12T12:00:00Z"};
+  const ended = {type: "sensor_fault", started: at, ended: at};
+  const active = {type: "contact_lost", started: at, ended: null};
+  const quiet = await renderPanel({observed: [], received: [], alarms: [ended]});
+  assert.equal(quiet("alarms-state"), "Sin alarmas activas");
+  const alert = await renderPanel({observed: [], received: [], alarms: [active, ended]});
+  assert.equal(alert("alarms-state"), "Alarmas activas: 1");
 });
 
 test("empty period fields send no start or end", async () => {

@@ -65,6 +65,25 @@ tiene una antigüedad entre cero y el umbral configurado, excluido el umbral
 El historial incluye resúmenes y eventos. El estado de contacto se actualiza
 exclusivamente mediante heartbeats.
 
+## Alarmas
+
+`GET /api/v2/alarms?device_id=ESP32_SIMULADO` devuelve las alarmas de los últimos
+30 días (por recepción), primero las activas. Cada una tiene `type`, `started` y
+`ended` (`null` si sigue activa), con `observed_at` (nulo si la hora es desconocida)
+y `received_at`.
+
+- `temperature_out_of_range`: la última lectura de resúmenes consecutivos quedó
+  fuera de `TEMPERATURE_MIN_C`–`TEMPERATURE_MAX_C` durante `OUT_OF_RANGE_MINUTES`
+  (20 por defecto: dos resúmenes). Termina con el primer resumen dentro del rango;
+  un resumen sin muestras válidas no la termina.
+- `sensor_fault`: empieza con un evento o resumen de falla y termina con uno correcto.
+- `contact_lost`: pasó `HEARTBEAT_TIMEOUT_SECONDS` sin heartbeat. También aparece si
+  el servidor estuvo apagado, porque en ese lapso no pudo recibir ninguno.
+
+Temperatura y sensor se calculan al consultar, ordenando por arranque y secuencia: los
+registros entregados tarde corrigen las alarmas, y cambiar los umbrales recalcula las
+anteriores. Todavía no se envían avisos: hay que mirar el panel.
+
 ## Entrega y tiempo
 
 La clave `(device_id, boot_id, sequence)` identifica un registro. La simulación

@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const quality = {synchronized:"Sincronizada", estimated:"Estimada", unknown:"Desconocida"};
 const labels = {sensor_fault:"Falla de sensor", sensor_recovered:"Sensor recuperado", temperature_out_of_range:"Fuera de rango", temperature_in_range:"Retorno al rango", power_changed:"Cambio de alimentación", records_lost:"Pérdida de registros"};
+const alarmLabels = {temperature_out_of_range:"Temperatura fuera de rango", sensor_fault:"Falla de sensor", contact_lost:"Equipo sin contacto"};
 const sensor = {OK:"Correcto", FAULT:"Falla"};
 const power = {MAIN_POWER:"Red eléctrica", BATTERY:"Batería", UNKNOWN:"Desconocida"};
 const temp = value => value == null ? "—" : `${value.toFixed(2)} °C`;
@@ -98,6 +99,24 @@ function showContact(status) {
     : `más de ${Number.MAX_SAFE_INTEGER.toLocaleString()}`;
   $("contact-details").textContent = `Último heartbeat: ${date(last.received_at)} · Sensor: ${sensor[last.sensor_status]} · Alimentación: ${power[last.power_source]} · Registros pendientes: ${pending}`;
 }
+function showAlarms(alarms) {
+  const active = alarms?.filter(alarm => !alarm.ended).length;
+  $("alarms-state").textContent = !alarms ? "Estado sin consultar"
+    : active ? `Alarmas activas: ${active}` : "Sin alarmas activas";
+  $("alarms-state").className = !alarms ? "" : active ? "warning" : "good";
+  $("alarms").replaceChildren();
+  const moment = value => value.observed_at
+    ? date(value.observed_at)
+    : `Hora desconocida (recibido ${date(value.received_at)})`;
+  for (const alarm of alarms ?? []) {
+    const tr = document.createElement("tr");
+    if (!alarm.ended) tr.className = "warning";
+    for (const value of [alarmLabels[alarm.type], moment(alarm.started), alarm.ended ? moment(alarm.ended) : "Activa"]) {
+      const td = document.createElement("td"); td.textContent = value; tr.append(td);
+    }
+    $("alarms").append(tr);
+  }
+}
 async function load(kind=null) {
   if (busy) return;
   const device=$("device").value.trim(), basis=$("basis").value;
@@ -114,20 +133,23 @@ async function load(kind=null) {
     } else {
       card(null, null);
       showContact(null);
+      showAlarms(null);
       rows("history",[],"history");rows("events",[],"events");
       offsets={history:null,events:null};
       const summariesPage = fetchPage(device, basis, "temperature_summary");
-      const [summaries, events, measured, received, status] = await Promise.all([
+      const [summaries, events, measured, received, status, alarms] = await Promise.all([
         summariesPage,
         fetchPage(device, basis, "event"),
         basis === "observed" ? summariesPage : fetchPage(device, "observed", "temperature_summary", 0, 1),
         basis === "received" ? summariesPage : fetchPage(device, "received", "temperature_summary", 0, 1),
         fetchStatus(device),
+        fetchJson(`/api/v2/alarms?${new URLSearchParams({device_id:device})}`),
       ]);
       rows("history",summaries.items,"history");
       rows("events",events.items,"events");
       card(measured.items[0], received.items[0]);
       showContact(status);
+      showAlarms(alarms);
       offsets={history:summaries.next_offset,events:events.next_offset}; current={device,basis,range};
     }
     $("notice").textContent=`Consulta actualizada a las ${new Date().toLocaleTimeString()}.`;

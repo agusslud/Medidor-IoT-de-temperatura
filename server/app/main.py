@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime
 
+from .alarms import Alarm, list_alarms
 from .contract_v2 import DeviceStatus, Event, Heartbeat, HeartbeatReply, HistoryPage, Summary
 from .database import connect, history, initialize, save_telemetry, set_config
 from .export_csv import csv_filename, export_csv
@@ -64,7 +65,7 @@ def create_record_v2(
 
 @app.post("/api/v2/heartbeat", response_model=HeartbeatReply, dependencies=device_only)
 def heartbeat_v2(item: Heartbeat) -> HeartbeatReply:
-    save_heartbeat(settings.database_path, item)
+    save_heartbeat(settings.database_path, item, settings.heartbeat_timeout_seconds)
     # A running system clock alone does not prove NTP synchronization.
     return HeartbeatReply(server_time=None, time_quality="unknown")
 
@@ -84,6 +85,11 @@ def device_status_v2(device_id: Annotated[str, Path(min_length=1, max_length=80)
     return DeviceStatus(
         device_id=device_id, state=state, timeout_seconds=timeout, last_heartbeat=last_heartbeat,
     )
+
+
+@app.get("/api/v2/alarms")
+def alarms_v2(device_id: Annotated[str, Query(min_length=1, max_length=80)]) -> list[Alarm]:
+    return list_alarms(settings, device_id, utc_now())
 
 
 def _utc_period(
